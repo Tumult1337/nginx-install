@@ -94,7 +94,7 @@ type VhostCfg struct {
 	Upstream       string         // "host:port" — for proxy mode (IPv6 already bracketed)
 	UpstreamName   string         // safe identifier for `upstream {}` block
 	UpstreamSSL    bool           // true → proxy_pass https:// (TLS to the backend)
-	UpstreamVerify bool           // true → verify the backend cert (proxy_ssl_verify on)
+	SkipCertVerify bool           // explicitly disable HTTPS upstream certificate verification
 	Root           string         // absolute existing dir — for static mode
 	Now            time.Time      // injectable for golden tests
 	HTTP2Inline    bool           // true → emit `listen 443 ssl http2;` (nginx < 1.25.1)
@@ -148,6 +148,8 @@ func (c VhostCfg) UpstreamProto() string {
 	}
 	return "http"
 }
+
+func (c VhostCfg) UpstreamVerify() bool { return c.UpstreamSSL && !c.SkipCertVerify }
 
 func (c VhostCfg) allowField() string {
 	switch c.Allow {

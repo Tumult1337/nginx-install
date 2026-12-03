@@ -121,7 +121,7 @@ nginx-gen --main          [--brotli=auto|on|off] [--force] [--dry-run] [--no-rel
     Render only /etc/nginx/nginx.conf.
 
 # ---- per-vhost ----
-nginx-gen [--ssl] [--proxy-ssl-verify] [--allow=cf|cidrs] [--cert-dir=...]
+nginx-gen [--ssl] [--proxy-ssl-verify=true|false] [--allow=cf|cidrs] [--cert-dir=...]
           [--hsts=off|on|subdomains|preload]
           [--force] [--dry-run] [--no-reload] <host> <target>
     target = [http://|https://]ip[:port]   → proxy mode
@@ -144,7 +144,7 @@ nginx-gen --domains
 | Flag                | Default              | Notes |
 |---                  |---                   |---    |
 | `--ssl`             | `true`               | Adds 443 listener, HTTP→HTTPS redirect. Cert auto-resolved. |
-| `--proxy-ssl-verify`| `false`              | Verify the backend cert (only for `https://` upstreams). Off = encrypt but don't authenticate; needed for IP/self-signed backends. |
+| `--proxy-ssl-verify`| `true`               | Verify HTTPS upstream certificates against the system CA bundle and the public vhost name, including when connecting by IP. |
 | `--allow`           | unset                | `cf` → Cloudflare IPs. Or comma-separated CIDRs/IPs. |
 | `--hsts`            | `off`                | `on` → this host only. `subdomains`, `preload` → see [HSTS](#--hsts) before using. Requires `--ssl`. |
 | `--rate-limit`      | `off`                | Opt-in per-vhost rate limiting. Bare `--rate-limit` = `50r/s`, burst 100. `--rate-limit=rate:burst` (e.g. `50r/s:100`) sets both. Ignored with `--allow=cf`. See [Rate limiting](#rate-limiting). |
@@ -154,6 +154,22 @@ nginx-gen --domains
 | `--dry-run`         | `false`              | Print plan to stdout, no FS changes. |
 | `--no-reload`       | `false`              | Skip `nginx -t` and reload/restart. |
 | `--force`           | `false`              | Overwrite unmanaged files / rebuild even if not needed. |
+
+## TLS defaults
+
+`nginx-gen --main` uses `ssl_ecdh_curve auto` so nginx follows its TLS
+library's group policy. With stock OpenSSL 3.5 or later, TLS 1.3 clients can
+negotiate X25519MLKEM768, which combines X25519 with ML-KEM-768. Clients
+without a hybrid group can still use classical key exchange. Existing server
+certificates work with either exchange. To apply this to an existing managed
+installation, run `sudo nginx-gen --main`. [nginx group configuration](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_ecdh_curve) · [OpenSSL group defaults](https://docs.openssl.org/3.5/man3/SSL_CONF_cmd/#groups-groups)
+
+New and re-rendered HTTPS proxy vhosts verify the backend's certificate.
+Before re-rendering an existing vhost, check that the backend serves a
+certificate for the public vhost name and chains to a CA trusted by the
+nginx host. A failed check returns 502 on proxied requests even if
+`nginx -t` passed. For a private CA, add its root to the host trust store.
+`--proxy-ssl-verify=false` explicitly disables backend authentication.
 
 ## Brotli
 
@@ -501,8 +517,7 @@ sudo nginx-gen --abi-check                           # cron-friendly status
 # Per-vhost (proxy)
 sudo nginx-gen api.example.com 10.0.0.5:8080
 sudo nginx-gen --allow=cf --cert-dir=/etc/ssl/cf api.tumult.dev 127.0.0.1:8080
-sudo nginx-gen manager.skybyte.cloud https://5.231.234.5:8443             # TLS to backend (unverified)
-sudo nginx-gen --proxy-ssl-verify app.example.com https://backend.internal:8443  # + verify backend cert
+sudo nginx-gen app.example.com https://10.0.0.5:8443  # backend cert must cover app.example.com
 
 # Per-vhost (static)
 sudo nginx-gen blog.example.com /var/www/blog

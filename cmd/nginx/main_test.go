@@ -205,6 +205,53 @@ func TestRunVhostProxySSLCF(t *testing.T) {
 	}
 }
 
+func TestRunHTTPSUpstreamVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		flag string
+		want string
+	}{
+		{"default", "", "proxy_ssl_verify              on;"},
+		{"explicit", "--proxy-ssl-verify", "proxy_ssl_verify              on;"},
+		{"opt-out", "--proxy-ssl-verify=false", "proxy_ssl_verify off;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, stdout, stderr := defaultDepsFor(t)
+			args := []string{"--dry-run", "--ssl=false"}
+			if tc.flag != "" {
+				args = append(args, tc.flag)
+			}
+			args = append(args, "app.example.com", "https://127.0.0.1:8443")
+			if code := Run(args, d); code != exitOK {
+				t.Fatalf("exit=%d stderr=%s", code, stderr)
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Errorf("rendered HTTPS upstream missing %q", tc.want)
+			}
+		})
+	}
+}
+
+func TestRunProxySSLVerifyOnHTTP(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		d, _, stdout, stderr := defaultDepsFor(t)
+		args := []string{"--dry-run", "--ssl=false"}
+		if explicit {
+			args = append(args, "--proxy-ssl-verify")
+		}
+		args = append(args, "app.example.com", "http://127.0.0.1:8080")
+		if code := Run(args, d); code != exitOK {
+			t.Fatalf("exit=%d stderr=%s", code, stderr)
+		}
+		if strings.Contains(stdout.String(), "proxy_ssl_") {
+			t.Errorf("HTTP upstream rendered TLS directives, explicit=%t", explicit)
+		}
+		if strings.Contains(stderr.String(), "--proxy-ssl-verify ignored") != explicit {
+			t.Errorf("unexpected diagnostic for explicit=%t: %s", explicit, stderr)
+		}
+	}
+}
+
 // ---- 3. static --ssl=false ----
 
 func TestRunVhostStaticNoSSL(t *testing.T) {

@@ -145,7 +145,15 @@ func Run(args []string, d Deps) int {
 	doVersion := fs.Bool("version", false, "print nginx-gen tool version and exit")
 	channel := fs.String("channel", "mainline", "nginx.org channel: mainline | stable (only used with --install / --bootstrap)")
 	useSSL := fs.Bool("ssl", true, "enable SSL listener (HTTP→HTTPS redirect + 443)")
-	proxySSLVerify := fs.Bool("proxy-ssl-verify", false, "verify the backend's TLS cert (only applies to https:// upstreams; default off)")
+	var proxySSLVerify *bool
+	fs.BoolFunc("proxy-ssl-verify", "verify the https:// backend certificate against the public vhost name (default on)", func(value string) error {
+		verify, err := strconv.ParseBool(value)
+		if err != nil {
+			return err
+		}
+		proxySSLVerify = &verify
+		return nil
+	})
 	allowFlag := fs.String("allow", "", "cf | comma-separated CIDRs (or bare IPs)")
 	hstsFlag := fs.String("hsts", "off", "off | on | subdomains | preload — Strict-Transport-Security policy (requires --ssl). subdomains and preload bind every subdomain in browser caches for up to 2y and are hard to undo.")
 	dryRun := fs.Bool("dry-run", false, "print rendered config to stdout, no FS changes")
@@ -272,7 +280,7 @@ func Run(args []string, d Deps) int {
 		Host:           pos[0],
 		Target:         pos[1],
 		SSL:            *useSSL,
-		ProxySSLVerify: *proxySSLVerify,
+		ProxySSLVerify: proxySSLVerify,
 		AllowSpec:      *allowFlag,
 		HSTSSpec:       *hstsFlag,
 		RateLimitSpec:  rateLimit.spec(),
@@ -315,7 +323,8 @@ func (f *rateLimitFlag) spec() string {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  nginx-gen [--ssl=true|false] [--allow=cf|cidrs] [--hsts=off|on|subdomains|preload] [--rate-limit[=rate:burst]] [--cert-dir=DIR] [--force] [--dry-run] [--no-reload] <host> <target>")
+	fmt.Fprintln(w, "  nginx-gen [--ssl=true|false] [--proxy-ssl-verify=true|false] [--allow=cf|cidrs] [--hsts=off|on|subdomains|preload] [--rate-limit[=rate:burst]] [--cert-dir=DIR] [--force] [--dry-run] [--no-reload] <host> <target>")
+	fmt.Fprintln(w, "    proxy-ssl-verify = on by default for https:// targets, using the public vhost name")
 	fmt.Fprintln(w, "    hsts       = off (default) | on (this host) | subdomains | preload")
 	fmt.Fprintln(w, "    rate-limit = off (default) | bare (50r/s, burst 100) | rate:burst e.g. 50r/s:100")
 	fmt.Fprintln(w, "    target   = ip[:port] | host[:port]   (proxy mode)")
@@ -349,7 +358,7 @@ type vhostOpts struct {
 	HSTSSpec       string
 	RateLimitSpec  string
 	SSL            bool
-	ProxySSLVerify bool
+	ProxySSLVerify *bool // nil uses the secure default without warning on HTTP targets
 	Force          bool
 	DryRun         bool
 	NoReload       bool
@@ -369,7 +378,7 @@ func runVhost(d Deps, o vhostOpts) int {
 		fmt.Fprintln(d.Stderr, "target:", err)
 		return exitUserError
 	}
-	if o.ProxySSLVerify && scheme != "https" {
+	if o.ProxySSLVerify != nil && *o.ProxySSLVerify && scheme != "https" {
 		fmt.Fprintln(d.Stderr, "note: --proxy-ssl-verify ignored (upstream is not https://)")
 	}
 
@@ -436,7 +445,7 @@ func runVhost(d Deps, o vhostOpts) int {
 		cfg.Upstream = tval
 		cfg.UpstreamName = cli.UpstreamName(host)
 		cfg.UpstreamSSL = scheme == "https"
-		cfg.UpstreamVerify = cfg.UpstreamSSL && o.ProxySSLVerify
+		cfg.SkipCertVerify = o.ProxySSLVerify != nil && !*o.ProxySSLVerify
 	case cli.TargetStatic:
 		cfg.Mode = render.ModeStatic
 		abs, err := filepath.Abs(tval)
@@ -567,7 +576,7 @@ func runVhost(d Deps, o vhostOpts) int {
 	logEvent(d.Stderr, d.Now(), "vhost-write", host, map[string]any{
 		"mode": cfg.Mode.String(), "ssl": o.SSL, "allow": cfg.Allow.String(),
 		"hsts":            cfg.HSTS.String(),
-		"upstream_scheme": cfg.UpstreamProto(), "upstream_verify": cfg.UpstreamVerify,
+		"upstream_scheme": cfg.UpstreamProto(), "upstream_verify": cfg.UpstreamVerify(),
 		"backup": backupPath, "changed": changed, "result": "ok",
 	})
 	return exitOK

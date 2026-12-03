@@ -1,3 +1,3 @@
 module nginx-gen
 
-go 1.26.3
+go 1.26.11

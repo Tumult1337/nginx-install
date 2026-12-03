@@ -125,12 +125,13 @@ func TestProxyHTTPSUpstream(t *testing.T) {
 	mustContain(t, s, "proxy_ssl_server_name on;")
 	// SNI/cert name is the public host, not the upstream block name.
 	mustContain(t, s, "proxy_ssl_name        manager.skybyte.cloud;")
-	mustContain(t, s, "proxy_ssl_verify off;")
-	mustNotContain(t, s, "proxy_ssl_verify              on;")
+	mustContain(t, s, "proxy_ssl_verify              on;")
+	mustContain(t, s, "proxy_ssl_verify_depth        2;")
+	mustContain(t, s, "proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;")
 	mustNotContain(t, s, "proxy_ssl_name        manager_skybyte_cloud_up;")
 }
 
-func TestProxyHTTPSUpstreamVerify(t *testing.T) {
+func TestProxyHTTPSUpstreamSkipVerify(t *testing.T) {
 	cfg := VhostCfg{
 		Host:     "manager.skybyte.cloud",
 		Mode:     ModeProxy,
@@ -140,7 +141,7 @@ func TestProxyHTTPSUpstreamVerify(t *testing.T) {
 		Upstream:       "backend.internal:8443",
 		UpstreamName:   "manager_skybyte_cloud_up",
 		UpstreamSSL:    true,
-		UpstreamVerify: true,
+		SkipCertVerify: true,
 		Now:            fixedTime,
 	}
 	out, err := Vhost(cfg)
@@ -149,10 +150,8 @@ func TestProxyHTTPSUpstreamVerify(t *testing.T) {
 	}
 	s := string(out)
 	mustContain(t, s, "proxy_pass https://manager_skybyte_cloud_up;")
-	mustContain(t, s, "proxy_ssl_verify              on;")
-	mustContain(t, s, "proxy_ssl_verify_depth        2;")
-	mustContain(t, s, "proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;")
-	mustNotContain(t, s, "proxy_ssl_verify off;")
+	mustContain(t, s, "proxy_ssl_verify off;")
+	mustNotContain(t, s, "proxy_ssl_trusted_certificate")
 }
 
 func TestStaplingNotDisabledWithoutCF(t *testing.T) {
@@ -385,6 +384,7 @@ func TestMain(t *testing.T) {
 	mustNotContain(t, s, "reqip_cf")
 	mustNotContain(t, s, "$cf_rl_key")
 	mustContain(t, s, "ssl_protocols             TLSv1.2 TLSv1.3;")
+	mustContain(t, s, "ssl_ecdh_curve            auto;")
 	mustContain(t, s, "map $http_upgrade $connection_upgrade {")
 	mustContain(t, s, "proxy_set_header       Connection        \"\";")
 	mustContain(t, s, "include /etc/nginx/conf.d/*.conf;")
